@@ -24,5 +24,5 @@ rex.bind("ctrl+alt+j", "pane.move", { direction = "down" })
 rex.bind("ctrl+alt+k", "pane.move", { direction = "up" })
 rex.bind("ctrl+alt+l", "pane.move", { direction = "right" })
 
--- cmd+s: tree of sessions, tabs and panes (same as cmd+p)
-rex.bind("cmd+s", "pane.go_to")
+-- cmd+s: session picker (same as cmd+k)
+rex.bind("cmd+s", "session.switch")
