@@ -1,6 +1,6 @@
 #!/bin/zsh
-# Open a dev session: AI agent on the left, terminal on the right
-# Usage: dev [--claude|--codex|--grok|--agy] [directory]
+# Open a Rex dev session: AI agent on the left, terminal on the right.
+# tmux version: tdev. Usage: dev [--claude|--codex|--grok|--agy] [directory]
 
 AGENT="${DEV_AGENT:-claude}"
 
@@ -31,29 +31,41 @@ if ! command -v "$AGENT" >/dev/null 2>&1; then
     echo "dev: $AGENT is not available in PATH" >&2
     exit 1
 fi
+if ! command -v rex >/dev/null 2>&1; then
+    echo "dev: rex is not available in PATH" >&2
+    exit 1
+fi
 
 DIR="${1:-.}"
-DIR="$(cd "$DIR" && pwd)"
+DIR="$(cd "$DIR" && pwd)" || exit 1
 SESSION="$(basename "$DIR" | tr ':.' '__')"
 
-# Helper: attach or switch depending on whether we're inside tmux
+# Show the session in the Rex app (needs Remote Control in Rex Settings > General)
 connect() {
-    if [ -n "$TMUX" ]; then
-        tmux switch-client -t "$SESSION"
-    else
-        tmux attach -t "$SESSION"
+    if ! rex do session.select session_id="$1" >/dev/null 2>&1; then
+        echo "dev: session '$SESSION' is ready; press cmd+k to switch to it."
+        echo "         (Turn on Remote Control in Rex Settings > General to switch automatically.)"
     fi
 }
 
-# Attach if session already exists
-if tmux has-session -t "$SESSION" 2>/dev/null; then
-    connect
+# Switch if the session already exists
+existing="$(rex ls --json | jq -r --arg l "$SESSION" '.sessions[] | select(.label == $l) | .session_id' | head -n1)"
+if [ -n "$existing" ]; then
+    connect "$existing"
     exit 0
 fi
 
-tmux new-session -d -s "$SESSION" -c "$DIR" -x "$(tput cols)" -y "$(tput lines)"
-tmux split-window -h -l 65% -t "$SESSION:1" -c "$DIR"
-tmux send-keys -t "$SESSION:1.1" "$AGENT_COMMAND" Enter
-tmux select-pane -t "$SESSION:1.1"
+# Left pane: agent. Right pane: terminal with 65% of the width.
+created="$(rex new "$SESSION" --cwd "$DIR" --json)" || exit 1
+session_id="$(jq -r '.session_id' <<<"$created")"
+agent_block="$(jq -r '.initial_windows[0].block_ids[0]' <<<"$created")"
 
-connect
+rex split -s "$session_id" -b "$agent_block" --split=right --ratio 65 -c "$DIR" --focus=false >/dev/null || exit 1
+rex send -s "$session_id" -b "$agent_block" "$AGENT_COMMAND"
+rex send-key -s "$session_id" -b "$agent_block" enter
+rex focus -s "$session_id" "$agent_block" >/dev/null 2>&1
+
+# Keep the "master" session at the top of the session list
+rex session move master --index 1 >/dev/null 2>&1
+
+connect "$session_id"

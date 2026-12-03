@@ -1,0 +1,59 @@
+#!/bin/zsh
+# Open a tmux dev session: AI agent on the left, terminal on the right
+# Usage: tdev [--claude|--codex|--grok|--agy] [directory]
+
+AGENT="${DEV_AGENT:-claude}"
+
+case "$1" in
+    --claude|claude) AGENT="claude"; shift ;;
+    --codex|codex) AGENT="codex"; shift ;;
+    --grok|grok) AGENT="grok"; shift ;;
+    --agy|agy|--antigravity|antigravity) AGENT="agy"; shift ;;
+    -h|--help)
+        echo "Usage: tdev [--claude|--codex|--grok|--agy] [directory]"
+        echo "Set DEV_AGENT=claude, codex, grok, or agy in ~/.zshrc.local to choose the default."
+        exit 0
+        ;;
+esac
+
+case "$AGENT" in
+    claude) AGENT_COMMAND="claude --continue 2>/dev/null || claude" ;;
+    codex) AGENT_COMMAND="codex resume --last 2>/dev/null || codex" ;;
+    grok) AGENT_COMMAND="grok --continue || grok" ;;
+    agy|antigravity) AGENT="agy"; AGENT_COMMAND="agy --continue 2>/dev/null || agy" ;;
+    *)
+        echo "tdev: unsupported DEV_AGENT '$AGENT' (expected claude, codex, grok, or agy)" >&2
+        exit 1
+        ;;
+esac
+
+if ! command -v "$AGENT" >/dev/null 2>&1; then
+    echo "tdev: $AGENT is not available in PATH" >&2
+    exit 1
+fi
+
+DIR="${1:-.}"
+DIR="$(cd "$DIR" && pwd)"
+SESSION="$(basename "$DIR" | tr ':.' '__')"
+
+# Helper: attach or switch depending on whether we're inside tmux
+connect() {
+    if [ -n "$TMUX" ]; then
+        tmux switch-client -t "$SESSION"
+    else
+        tmux attach -t "$SESSION"
+    fi
+}
+
+# Attach if session already exists
+if tmux has-session -t "$SESSION" 2>/dev/null; then
+    connect
+    exit 0
+fi
+
+tmux new-session -d -s "$SESSION" -c "$DIR" -x "$(tput cols)" -y "$(tput lines)"
+tmux split-window -h -l 65% -t "$SESSION:1" -c "$DIR"
+tmux send-keys -t "$SESSION:1.1" "$AGENT_COMMAND" Enter
+tmux select-pane -t "$SESSION:1.1"
+
+connect
