@@ -2,70 +2,17 @@
 -- Default keymaps that are always set: https://github.com/LazyVim/LazyVim/blob/main/lua/lazyvim/config/keymaps.lua
 -- Add any additional keymaps here
 
--- Neovim <-> tmux agent pane bridge (works with `dev` layout or any split running agy/claude)
-local function find_agent_pane()
-  if not vim.env.TMUX then
-    vim.notify("Not inside a tmux session", vim.log.levels.WARN)
-    return nil
-  end
-
-  local cur = vim.system({ "tmux", "display-message", "-p", "#{pane_id}" }, { text = true }):wait()
-  if cur.code ~= 0 then
-    return nil
-  end
-  local current_pane = vim.trim(cur.stdout)
-
-  local list = vim
-    .system({ "tmux", "list-panes", "-F", "#{pane_id}\t#{pane_index}\t#{pane_current_command}" }, { text = true })
-    :wait()
-  if list.code ~= 0 then
-    return nil
-  end
-
-  local fallback
-  for line in (list.stdout or ""):gmatch("[^\r\n]+") do
-    local pid, pindex, pcmd = line:match("^([^\t]+)\t([^\t]+)\t(.*)$")
-    if pid and pid ~= current_pane then
-      if
-        pcmd == "agy"
-        or pcmd == "antigravity"
-        or pcmd == "claude"
-        or pcmd == "codex"
-        or pcmd == "grok"
-        or pcmd:match("^%d+%.%d+")
-      then
-        return pid
-      end
-      if pindex == "1" or not fallback then
-        fallback = pid
-      end
-    end
-  end
-
-  if not fallback then
-    vim.notify("No adjacent tmux pane found for agent", vim.log.levels.WARN)
-  end
-  return fallback
-end
-
+-- Neovim -> agent pane bridge: rex-send-to-agent pastes into the agent pane
+-- of this Rex window (the one running Claude Code) and focuses it.
 local function send_to_agent(text)
-  local target = find_agent_pane()
-  if not target then
+  if not vim.env.REX_BLOCK then
+    vim.notify("Not inside a Rex pane", vim.log.levels.WARN)
     return
   end
-
-  local load = vim.system({ "tmux", "load-buffer", "-b", "nvim_agent", "-" }, { stdin = text }):wait()
-  if load.code ~= 0 then
-    vim.notify("Failed to load tmux buffer", vim.log.levels.ERROR)
-    return
+  local res = vim.system({ "rex-send-to-agent" }, { stdin = text, text = true }):wait()
+  if res.code ~= 0 then
+    vim.notify(vim.trim(res.stderr ~= "" and res.stderr or "rex-send-to-agent failed"), vim.log.levels.WARN)
   end
-
-  local paste_cmd = { "tmux", "paste-buffer", "-b", "nvim_agent", "-t", target, "-d" }
-  if text:find("\n", 1, true) then
-    table.insert(paste_cmd, "-p")
-  end
-  vim.system(paste_cmd):wait()
-  vim.system({ "tmux", "select-pane", "-t", target }):wait()
 end
 
 local function rel_path()

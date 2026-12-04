@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# Paste text into the agent pane of the current Rex window, then focus it.
+#   echo "text" | rex-send-to-agent            paste stdin
+#   rex-send-to-agent --capture [BLOCK]        paste the last ~50 lines of BLOCK
+#                                              (default: this pane, $REX_BLOCK)
+# The agent pane is the other pane in this window whose program reports an
+# agent status to Rex (Claude Code) or runs codex/grok/agy; otherwise the
+# first other pane.
+set -euo pipefail
+
+die() { echo "rex-send-to-agent: $*" >&2; exit 1; }
+command -v rex >/dev/null 2>&1 || die "rex not in PATH"
+
+capture=0
+if [ "${1:-}" = "--capture" ]; then
+	capture=1
+	shift
+fi
+current="${1:-${REX_BLOCK:-}}"
+[ -n "$current" ] || die "not inside a Rex pane"
+
+# rex commands default to the session that holds $REX_BLOCK
+window=$(rex block inspect "$current" --json | jq -er '.block.window_id') || die "pane $current not found"
+
+is_agent() {
+	local status prog
+	status=$(rex block call -b "$1" program_status 2>/dev/null |
+		jq -r '[.records[] | .effective_app // empty][0] // ""')
+	[ -n "$status" ] && return 0
+	prog=$(rex block call -b "$1" process 2>/dev/null | jq -r '.foreground.argv0 // .foreground.name // ""')
+	case "${prog##*/}" in
+	agy | antigravity | claude | codex | grok) return 0 ;;
+	esac
+	return 1
+}
+
+target=""
+fallback=""
+while read -r b; do
+	[ "$b" = "$current" ] && continue
+	if is_agent "$b"; then
+		target="$b"
+		break
+	fi
+	[ -n "$fallback" ] || fallback="$b"
+done < <(rex block ls --json | jq -r --arg w "$window" '.blocks[] | select(.window_id == $w and .placement == "placed") | .block_id')
+
+target="${target:-$fallback}"
+[ -n "$target" ] || die "no other pane found for agent"
+
+if [ "$capture" = 1 ]; then
+	captured=$(rex capture -b "$current" --trim | tail -n 50)
+	[ -n "$captured" ] || die "pane output is empty"
+	text=$(printf 'Terminal output:\n```\n%s\n```\n' "$captured")
+	text+=$'\n'
+else
+	text=$(cat; printf x)
+	text="${text%x}"
+fi
+
+# Bracketed paste for multi-line text so the agent doesn't submit each line
+if [[ "$text" == *$'\n'* ]]; then
+	text=$'\e[200~'"$text"$'\e[201~'
+fi
+
+jq -n --arg d "$text" '{data: $d}' | rex block call -b "$target" write - >/dev/null
+rex focus "$target" >/dev/null

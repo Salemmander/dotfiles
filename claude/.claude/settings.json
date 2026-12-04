@@ -33,7 +33,15 @@
       "Bash(gh pr view *)",
       "Bash(gh pr list *)",
       "Bash(gh pr diff *)",
-      "Bash(poetry run *)"
+      "Bash(poetry run *)",
+      "Bash(rex window ls *)",
+      "Bash(rex window new Jobs *)",
+      "Bash(rex split *)",
+      "Bash(rex capture *)",
+      "Bash(rex wait *)",
+      "Bash(rex block ls *)",
+      "Bash(rex block call * process*)",
+      "Bash(rex block close *)"
     ],
     "deny": [
       "Bash(git push --force*)",
@@ -105,11 +113,11 @@
       }
     }
   },
+  "feedbackDrafts": "off",
   "effortLevel": "medium",
   "modelSettings": {
     "claude-sonnet-5-5": {
       "effortLevel": "high"
     }
-  },
-  "feedbackDrafts": "off"
+  }
 }
